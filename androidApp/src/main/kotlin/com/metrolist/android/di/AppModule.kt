@@ -62,6 +62,7 @@ val appModule =
 
         single<LocalAudioSource> {
             LocalAudioSource { id, song ->
+                if (id.startsWith("local_imad_")) return@LocalAudioSource com.metrolist.android.library.ImadLocalLibrary.resource(androidContext(), id)
                 val storedSong = song ?: get<MusicDatabase>().dao().getSongById(id)?.toSongItem()
                 storedSong?.let { get<AudioCacheManager>().getCachedPlaybackResource(it) }
             }

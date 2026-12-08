@@ -325,7 +325,8 @@ android {
         }
         debug {
             applicationIdSuffix = ".debug"
-            manifestPlaceholders["appLabel"] = "Metrolist KMP Debug"
+            manifestPlaceholders["appLabel"] = "Metrolist Imad"
+            buildConfigField("Boolean", "UPDATER_ENABLED", "false")
         }
     }
 

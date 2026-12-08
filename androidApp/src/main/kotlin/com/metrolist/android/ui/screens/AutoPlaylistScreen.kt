@@ -323,6 +323,22 @@ fun AutoPlaylistScreen(
         )
     }
     var topPeriod by remember { mutableStateOf(TopPlaylistPeriod.ALL_TIME) }
+    var imadRefresh by remember { mutableIntStateOf(0) }
+    val imadScope = rememberCoroutineScope()
+    val imadPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) imadRefresh++
+    }
+    val imadImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) imadScope.launch {
+            try {
+                val (tracks, count) = com.metrolist.android.library.ImadLocalLibrary.importCounts(context, database, uri)
+                Toast.makeText(context, "$tracks titres, $count anciens lancements", Toast.LENGTH_LONG).show()
+                imadRefresh++
+            } catch (e: Exception) {
+                Toast.makeText(context, e.message ?: "Import impossible", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     var topDirection by remember { mutableStateOf(SortDirection.DESCENDING) }
     val likedReorderMode = playlistSort.isReordering(Settings.shared.playlistEditLock, currentType == "liked")
     val cachedReorderMode =
@@ -557,7 +573,7 @@ fun AutoPlaylistScreen(
             }
         }
 
-    LaunchedEffect(currentType, topPeriod.takeIf { currentType == "top100" }) {
+    LaunchedEffect(currentType, topPeriod.takeIf { currentType == "top100" }, imadRefresh) {
         isLoading = true
         selection.exit()
         collectionQuery = ""
@@ -621,12 +637,14 @@ fun AutoPlaylistScreen(
             }
 
             "top100" -> {
-                songs =
-                    database
-                        .dao()
-                        .mostPlayedSongs(topPeriod.fromTimestamp(Clock.System.now().toEpochMilliseconds()), limit = 100)
-                        .first()
-                        .map { it.toSongItem() }
+                if (com.metrolist.android.library.ImadLocalLibrary.allowed(context)) {
+                    com.metrolist.android.library.ImadLocalLibrary.refresh(context, database)
+                }
+                songs = if (topPeriod == TopPlaylistPeriod.ALL_TIME) {
+                    com.metrolist.android.library.ImadLocalLibrary.top(context, database)
+                } else {
+                    database.dao().mostPlayedSongs(topPeriod.fromTimestamp(Clock.System.now().toEpochMilliseconds()), limit = 100).first().map { it.toSongItem() }
+                }
             }
 
             "uploaded" -> {
@@ -1096,6 +1114,15 @@ fun AutoPlaylistScreen(
                             }
 
                             isTopCollection -> {
+                                Column {
+                                    TextButton(onClick = {
+                                        if (com.metrolist.android.library.ImadLocalLibrary.allowed(context)) imadRefresh++
+                                        else imadPermission.launch(com.metrolist.android.library.ImadLocalLibrary.permission())
+                                    }) { Text("Actualiser la musique du téléphone") }
+                                    TextButton(onClick = {
+                                        if (com.metrolist.android.library.ImadLocalLibrary.allowed(context)) imadImport.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                                        else imadPermission.launch(com.metrolist.android.library.ImadLocalLibrary.permission())
+                                    }) { Text("Importer les compteurs Imad Musique") }
                                 TopPlaylistOrderControls(
                                     text = topPlaylistOrderControlsText(),
                                     period = topPeriod,
@@ -1104,6 +1131,7 @@ fun AutoPlaylistScreen(
                                     onSortDirectionChange = { topDirection = it },
                                     modifier = Modifier.padding(vertical = 8.dp),
                                 )
+                                }
                             }
 
                             isLikedCollection || isUploadedCollection -> {

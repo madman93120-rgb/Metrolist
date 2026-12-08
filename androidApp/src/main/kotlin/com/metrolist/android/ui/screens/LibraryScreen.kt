@@ -369,11 +369,7 @@ fun LibraryScreen(
                 }
 
                 "top100" -> {
-                    database
-                        .dao()
-                        .mostPlayedSongs(0L, limit = 100)
-                        .first()
-                        .map { it.toSongItem() }
+                    com.metrolist.android.library.ImadLocalLibrary.top(context, database)
                 }
 
                 "uploaded" -> {
