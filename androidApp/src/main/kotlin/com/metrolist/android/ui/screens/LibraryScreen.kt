@@ -285,7 +285,14 @@ fun LibraryScreen(
     val topPadding = tabContentTopPadding()
     val hasNewUploads by UploadNotificationState.hasNewUploads.collectAsStateWithLifecycle()
     val moreOptionsLabel = stringResource(Res.string.more_options)
-    val autoPlaylists = libraryAutoPlaylists(hasNewUploads)
+    val autoPlaylists = listOf(
+        LibraryAutoPlaylist("phone_music", "Musique du téléphone", "Fichiers audio locaux", MetrolistIcons.Outlined.Download)
+    ) + libraryAutoPlaylists(hasNewUploads)
+    LaunchedEffect(rootActive) {
+        if (rootActive && com.metrolist.android.library.ImadLocalLibrary.allowed(context)) {
+            com.metrolist.android.library.ImadLocalLibrary.refresh(context, database)
+        }
+    }
 
     fun share(
         url: String,
@@ -367,6 +374,8 @@ fun LibraryScreen(
                 "cached" -> {
                     loadOrderedCachedSongs(database)
                 }
+
+                "phone_music" -> com.metrolist.android.library.ImadLocalLibrary.phoneSongs(context, database)
 
                 "top100" -> {
                     com.metrolist.android.library.ImadLocalLibrary.top(context, database)

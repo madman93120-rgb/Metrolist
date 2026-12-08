@@ -218,6 +218,10 @@ fun AutoPlaylistScreen(
     onAlbumClick: ((String) -> Unit)? = null,
     onOpenDownloadQueue: () -> Unit = {},
 ) {
+    if (type == "phone_music") {
+        PhoneMusicScreen(onBackClick)
+        return
+    }
     val playerConnection = LocalPlayerConnection.current
     val database: MusicDatabase = koinInject()
     val audioCacheManager: AudioCacheManager = koinInject()

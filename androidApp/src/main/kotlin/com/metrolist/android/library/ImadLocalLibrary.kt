@@ -32,18 +32,18 @@ object ImadLocalLibrary {
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private fun id(number: Long) = PREFIX + number
     private fun uri(number: Long) = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, number)
-    data class Local(val id: String, val mediaId: Long, val title: String, val artist: String, val duration: Int)
+    data class Local(val id: String, val mediaId: Long, val title: String, val artist: String, val duration: Int, val addedAt: Long)
     private fun scan(context: Context): List<Local> {
         if (!allowed(context)) return emptyList()
         val out = mutableListOf<Local>()
         context.contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-            arrayOf("_id", "title", "artist", "_display_name", "duration"),
+            arrayOf("_id", "title", "artist", "_display_name", "duration", "date_added"),
             null, null, null)?.use { c ->
             while (c.moveToNext()) {
                 val n = c.getLong(0)
                 val title = c.getString(1)?.takeIf { it.isNotBlank() } ?: c.getString(3)?.substringBeforeLast(".") ?: "Audio"
                 val artist = c.getString(2)?.takeUnless { it == "<unknown>" }.orEmpty()
-                out += Local(id(n), n, title, artist, (c.getLong(4) / 1000).toInt())
+                out += Local(id(n), n, title, artist, (c.getLong(4) / 1000).toInt(), c.getLong(5))
             }
         }
         return out
@@ -66,6 +66,15 @@ object ImadLocalLibrary {
         }
         local.size
     }
+    suspend fun phoneSongs(context: Context, database: MusicDatabase): List<SongItem> = withContext(Dispatchers.IO) {
+        if (!allowed(context)) return@withContext emptyList()
+        refresh(context, database)
+        val rows = scan(context).sortedWith(compareByDescending<Local> { it.addedAt }.thenByDescending { it.mediaId })
+        val stored = database.dao().getSongsByIds(rows.map { it.id }).associateBy { it.id }
+        rows.mapNotNull { stored[it.id]?.toSongItem() }
+    }
+    fun localUri(songId: String): Uri? =
+        songId.takeIf { it.startsWith(PREFIX) }?.removePrefix(PREFIX)?.toLongOrNull()?.let { uri(it) }
     suspend fun resource(context: Context, songId: String): PlaybackResource? = withContext(Dispatchers.IO) {
         if (!songId.startsWith(PREFIX) || !allowed(context)) return@withContext null
         val mediaId = songId.removePrefix(PREFIX).toLongOrNull() ?: return@withContext null
