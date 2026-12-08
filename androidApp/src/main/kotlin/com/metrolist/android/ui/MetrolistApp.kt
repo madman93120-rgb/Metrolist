@@ -1961,7 +1961,14 @@ fun MetrolistApp(
                             },
                         ) {
                             val playerLifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
-                            PlayerScreen(
+                            val localTrack = currentSong?.takeIf { it.id.startsWith("local_imad_") }
+                            if (localTrack != null && !isAndroidTv && !isInPipMode) {
+                                LaunchedEffect(Unit) { lyricsVisible = false }
+                                com.metrolist.android.ui.screens.PhoneLocalPlayer(
+                                    song = localTrack, player = playerConnection, database = database,
+                                    onClose = { playerBottomSheetState.collapseSoft() },
+                                )
+                            } else PlayerScreen(
                                 isScreenVisible = playerLifecycleState.isAtLeast(Lifecycle.State.STARTED),
                                 viewModel = playerViewModel,
                                 bottomSheetState = playerBottomSheetState,
