@@ -74,8 +74,9 @@ fun PhoneMusicScreen(onBackClick: () -> Unit) {
             error = e.message ?: "Lecture de la bibliothèque impossible"
         } finally { loading = false }
     }
-    val shown = remember(songs, query) {
-        songs.filter { song -> song.title.contains(query, true) || song.artists.any { it.name.contains(query, true) } }
+    val metadataRevision by com.metrolist.shared.state.SongMetadataState.revision.collectAsState()
+    val shown = remember(songs, query, metadataRevision) {
+        songs.map { com.metrolist.shared.state.SongMetadataState.apply(it) }.filter { song -> song.title.contains(query, true) || song.artists.any { it.name.contains(query, true) } }
     }
     Scaffold(topBar = {
         TopAppBar(title = { Text("Musique du téléphone") }, navigationIcon = {

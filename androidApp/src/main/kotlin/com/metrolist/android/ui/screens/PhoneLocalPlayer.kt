@@ -31,6 +31,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -43,6 +45,8 @@ import com.metrolist.android.library.ImadLocalLibrary
 import com.metrolist.android.playback.PlayerConnection
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.state.SongMetadataState
+import com.metrolist.android.ui.theme.SystemBarAppearance
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -77,9 +81,32 @@ private suspend fun artwork(context: Context, id: String): ImageBitmap? = withCo
 }
 
 @Composable
-fun PhoneLocalPlayer(song: SongItem, player: PlayerConnection, database: MusicDatabase, onClose: () -> Unit) {
+fun PhoneLocalPlayer(song: SongItem, player: PlayerConnection, database: MusicDatabase, expanded: Boolean, onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val shownSong = SongMetadataState.displayed(song)
+    var renameOpen by remember(song.id) { mutableStateOf(false) }
+    var draftTitle by remember(song.id) { mutableStateOf("") }
+    var savingTitle by remember(song.id) { mutableStateOf(false) }
+    fun rename(value: String?) {
+        val target = song.id
+        savingTitle = true
+        scope.launch {
+            try {
+                val updated = ImadLocalLibrary.renameTitle(database, target, value)
+                SongMetadataState.publish(database, updated, song)
+                renameOpen = false
+                Toast.makeText(context, "Titre enregistré", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Toast.makeText(context, "Impossible de renommer le titre", Toast.LENGTH_SHORT).show()
+            } finally { savingTitle = false }
+        }
+    }
+    DisposableEffect(expanded) {
+        if (expanded) SystemBarAppearance.localPlayerDarkBars = true
+        onDispose { if (expanded) SystemBarAppearance.localPlayerDarkBars = false }
+    }
     val prefs = remember(context) { context.getSharedPreferences("imad_local_player_theme", Context.MODE_PRIVATE) }
     var selected by remember { mutableIntStateOf(prefs.getInt("theme", 0).coerceIn(0, themes.lastIndex)) }
     val theme = themes[selected]
@@ -88,6 +115,18 @@ fun PhoneLocalPlayer(song: SongItem, player: PlayerConnection, database: MusicDa
     var confirmTrash by remember(song.id) { mutableStateOf(false) }
     val playing by player.isPlaying.collectAsState()
     val position by player.currentPosition.collectAsState()
+    var spin by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(playing, expanded) {
+        if (playing && expanded) {
+            var previous = 0L
+            while (true) {
+                withFrameNanos { now ->
+                    if (previous != 0L) spin = (spin + (now - previous) / 1_000_000_000f * 24f) % 360f
+                    previous = now
+                }
+            }
+        }
+    }
     val duration by player.duration.collectAsState()
     val shuffled by player.shuffleModeEnabled.collectAsState()
     val repeat by player.repeatMode.collectAsState()
@@ -118,7 +157,8 @@ fun PhoneLocalPlayer(song: SongItem, player: PlayerConnection, database: MusicDa
     MaterialTheme(colorScheme = darkColorScheme(primary = theme.accent, onPrimary = theme.onAccent,
         background = theme.bottom, onBackground = Color.White, surface = theme.panel, onSurface = Color.White,
         surfaceVariant = theme.panel, onSurfaceVariant = Color(0xFFC9CBD4), error = Color(0xFFFF777F))) {
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(theme.top, theme.bottom)))) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(theme.top, theme.bottom)))) {
+            val artworkSize = (maxHeight - 365.dp).coerceIn(100.dp, 210.dp)
             Column(
                 Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -132,9 +172,13 @@ fun PhoneLocalPlayer(song: SongItem, player: PlayerConnection, database: MusicDa
                         Text("Musique du téléphone", color = Color.White, fontSize = 14.sp, maxLines = 1)
                     }
                     TextButton(onClick = { chooseTheme = true }) { Text("Thèmes") }
+                    IconButton(onClick = { confirmTrash = true }, enabled = pendingTrash == null,
+                        modifier = Modifier.semantics { contentDescription = "Supprimer le morceau" }) {
+                        Text("×", color = Color(0xFFFF777F), fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
-                Box(Modifier.widthIn(max = 300.dp).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(28.dp))
+                Box(Modifier.widthIn(max = artworkSize).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(28.dp))
                     .background(theme.panel).border(1.dp, theme.accent.copy(alpha = .22f), RoundedCornerShape(28.dp)),
                     contentAlignment = Alignment.Center) {
                     val cover = art
@@ -145,13 +189,23 @@ fun PhoneLocalPlayer(song: SongItem, player: PlayerConnection, database: MusicDa
                             drawCircle(theme.bottom, radius = radius)
                             for (ring in 1..13) drawCircle(theme.accent.copy(alpha = if (ring % 4 == 0) .26f else .10f), radius = radius * (.32f + ring * .047f), style = Stroke(width = 1.4.dp.toPx()))
                             drawCircle(theme.accent.copy(alpha = .8f), radius = radius * .27f)
+                            rotate(spin) {
+                                drawLine(theme.accent.copy(alpha = .7f), start = center + Offset(0f, -radius * .82f), end = center + Offset(0f, -radius * .94f), strokeWidth = 3.dp.toPx())
+                            }
                         }
                         Text("♫", color = theme.onAccent, fontSize = 40.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-                Spacer(Modifier.height(18.dp))
-                Text(song.title, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
-                Text(song.artists.joinToString { it.name }.ifBlank { "Audio local" }, color = Color(0xFFC9CBD4), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().padding(top = 5.dp))
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(shownSong.title, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).clickable { draftTitle = shownSong.title; renameOpen = true })
+                    IconButton(onClick = { draftTitle = shownSong.title; renameOpen = true },
+                        modifier = Modifier.semantics { contentDescription = "Renommer le titre" }) {
+                        Icon(MetrolistIcons.Outlined.Edit, "Renommer le titre", tint = theme.accent)
+                    }
+                }
+                Text(shownSong.artists.joinToString { it.name }.ifBlank { "Audio local" }, color = Color(0xFFC9CBD4), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().padding(top = 5.dp))
                 Spacer(Modifier.height(10.dp))
                 Slider(value = ratio, enabled = duration > 0, onValueChange = { dragging = it }, onValueChangeFinished = {
                     dragging?.let { player.seekTo((it * total).toLong()) }
@@ -161,23 +215,18 @@ fun PhoneLocalPlayer(song: SongItem, player: PlayerConnection, database: MusicDa
                     Text(timeText((ratio * total).toLong()), color = Color(0xFFC9CBD4), fontSize = 12.sp)
                     Text(timeText(duration), color = Color(0xFFC9CBD4), fontSize = 12.sp)
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
                     LocalRoundControl("⏮", "Précédent", theme.panel, Color.White, 56, player::skipToPrevious)
-                    LocalRoundControl(if (playing) "Ⅱ" else "▶", if (playing) "Pause" else "Lecture", theme.accent, theme.onAccent, 82, player::togglePlayPause)
+                    LocalRoundControl(if (playing) "Ⅱ" else "▶", if (playing) "Pause" else "Lecture", theme.accent, theme.onAccent, 72, player::togglePlayPause)
                     LocalRoundControl("⏭", "Suivant", theme.panel, Color.White, 56, player::skipToNext)
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(4.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = player::toggleShuffle) { Text(if (shuffled) "Aléatoire ✓" else "Aléatoire", color = if (shuffled) theme.accent else Color(0xFFC9CBD4)) }
                     TextButton(onClick = player::cycleRepeatMode) { Text(when (repeat) { 1 -> "Répéter 1"; 2 -> "Répéter tout"; else -> "Répéter" }, color = if (repeat != 0) theme.accent else Color(0xFFC9CBD4)) }
                 }
-                OutlinedButton(onClick = { confirmTrash = true }, enabled = pendingTrash == null, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF777F))) {
-                    Text("×", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Supprimer ce morceau", fontWeight = FontWeight.SemiBold)
-                }
-                Text("${queue.size} titres dans la file", color = Color(0xFFC9CBD4), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(vertical = 10.dp))
+                Text("${queue.size} titres dans la file", color = Color(0xFFC9CBD4), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(vertical = 4.dp))
             }
         }
         if (chooseTheme) {
@@ -200,9 +249,23 @@ fun PhoneLocalPlayer(song: SongItem, player: PlayerConnection, database: MusicDa
                     }
                 }, confirmButton = { TextButton(onClick = { chooseTheme = false }) { Text("Fermer") } })
         }
+        if (renameOpen) {
+            AlertDialog(onDismissRequest = { if (!savingTitle) renameOpen = false },
+                title = { Text("Renommer le titre") },
+                text = {
+                    Column {
+                        OutlinedTextField(value = draftTitle, onValueChange = { draftTitle = it.take(500) },
+                            label = { Text("Nouveau titre") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Text("Le fichier audio et son nom d'origine sont conservés.", style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { rename(null) }, enabled = !savingTitle) { Text("Rétablir le titre d'origine") }
+                    }
+                },
+                dismissButton = { TextButton(onClick = { renameOpen = false }, enabled = !savingTitle) { Text("Annuler") } },
+                confirmButton = { TextButton(onClick = { rename(draftTitle) }, enabled = !savingTitle && draftTitle.isNotBlank()) { Text("Enregistrer") } })
+        }
         if (confirmTrash) {
             AlertDialog(onDismissRequest = { confirmTrash = false }, title = { Text("Mettre dans la corbeille ?") },
-                text = { Text(song.title + "\nCe fichier sera retiré du lecteur après validation Android.") },
+                text = { Text(shownSong.title + "\nCe fichier sera retiré du lecteur après validation Android.") },
                 dismissButton = { TextButton(onClick = { confirmTrash = false }) { Text("Annuler") } },
                 confirmButton = { TextButton(onClick = {
                     confirmTrash = false

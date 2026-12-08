@@ -1966,6 +1966,7 @@ fun MetrolistApp(
                                 LaunchedEffect(Unit) { lyricsVisible = false }
                                 com.metrolist.android.ui.screens.PhoneLocalPlayer(
                                     song = localTrack, player = playerConnection, database = database,
+                                    expanded = isPlayerExpandedOrExpanding,
                                     onClose = { playerBottomSheetState.collapseSoft() },
                                 )
                             } else PlayerScreen(

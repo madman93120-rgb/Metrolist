@@ -64,12 +64,12 @@ fun MetrolistTheme(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
-    val lightStatusBars = SystemBarAppearance.playerLightStatusBars ?: (!darkTheme && SystemBarAppearance.imageOwners == 0)
+    val lightStatusBars = if (SystemBarAppearance.localPlayerDarkBars) false else SystemBarAppearance.playerLightStatusBars ?: (!darkTheme && SystemBarAppearance.imageOwners == 0)
     SideEffect {
         context.findActivity()?.window?.let { window ->
             WindowCompat.getInsetsController(window, view).apply {
                 isAppearanceLightStatusBars = lightStatusBars
-                isAppearanceLightNavigationBars = !darkTheme
+                isAppearanceLightNavigationBars = !darkTheme && !SystemBarAppearance.localPlayerDarkBars
             }
         }
     }
@@ -175,4 +175,5 @@ fun Bitmap.extractThemeColor(): Color = ThemeColorExtractor().extractSeedColor(t
 internal object SystemBarAppearance {
     var imageOwners by mutableIntStateOf(0)
     var playerLightStatusBars by mutableStateOf<Boolean?>(null)
+    var localPlayerDarkBars by mutableStateOf(false)
 }

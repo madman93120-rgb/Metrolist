@@ -75,6 +75,18 @@ object ImadLocalLibrary {
     }
     fun localUri(songId: String): Uri? =
         songId.takeIf { it.startsWith(PREFIX) }?.removePrefix(PREFIX)?.toLongOrNull()?.let { uri(it) }
+    suspend fun renameTitle(database: MusicDatabase, songId: String, title: String?): SongItem = withContext(Dispatchers.IO) {
+        require(localUri(songId) != null)
+        val clean = title?.trim()?.takeIf { it.isNotBlank() }
+        require(clean == null || clean.length <= 500)
+        database.withDatabaseTransaction {
+            val dao = database.dao()
+            val old = requireNotNull(dao.getSongById(songId))
+            require(old.song.isLocal)
+            dao.upsertSongEntity(old.song.copy(customTitle = clean))
+        }
+        requireNotNull(database.dao().getSongById(songId)).toSongItem()
+    }
     suspend fun resource(context: Context, songId: String): PlaybackResource? = withContext(Dispatchers.IO) {
         if (!songId.startsWith(PREFIX) || !allowed(context)) return@withContext null
         val mediaId = songId.removePrefix(PREFIX).toLongOrNull() ?: return@withContext null
