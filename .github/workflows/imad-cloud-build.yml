@@ -1,0 +1,71 @@
+name: Imad cloud compilation test
+on:
+  workflow_dispatch:
+  push:
+    branches: [imad-cloud-build]
+    paths:
+      - 'imad-cloud/**'
+      - '.github/workflows/imad-cloud-build.yml'
+permissions:
+  contents: read
+concurrency:
+  group: imad-cloud-build
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: MetrolistGroup/Metrolist
+          ref: 411fe605776ef01889297f6ee71e9d78ec2620c0
+          path: upstream
+          submodules: recursive
+          persist-credentials: false
+      - name: Apply exact Imad source changes
+        run: |
+          set -euo pipefail
+          base64 -d imad-cloud/source.patch.gz.b64 > source.patch.gz
+          echo 'ad49e642522381a4f905dde4b8b4be7d07634cefc5f9a96e9ba17971c1ddbfb0  source.patch.gz' | sha256sum -c -
+          gzip -dc source.patch.gz > source.patch
+          git -C upstream apply --check "$PWD/source.patch"
+          git -C upstream apply "$PWD/source.patch"
+          git -C upstream diff --stat
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+          cache-dependency-path: |
+            upstream/**/*.gradle.kts
+            upstream/gradle/libs.versions.toml
+            upstream/gradle/wrapper/gradle-wrapper.properties
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: imad-cloud-gradle-v1-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            imad-cloud-gradle-v1-${{ runner.os }}-
+      - name: Prepare Android SDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" "ndk;30.0.16248370" "cmake;4.1.2"
+      - name: Compile on GitHub (test only)
+        working-directory: upstream
+        run: |
+          bash gradlew :androidApp:assembleDebug --no-configuration-cache --max-workers=2 --no-parallel --build-cache --no-daemon
+          cp androidApp/build/outputs/apk/debug/*.apk ../imad-test.apk
+      - name: Verify package and version
+        run: |
+          "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging imad-test.apk | grep -F "name='com.metrolist.music.debug' versionCode='159'"
+          sha256sum imad-test.apk
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: imad-cloud-test
+          path: imad-test.apk
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
